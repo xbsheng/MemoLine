@@ -23,59 +23,8 @@ struct GrabArea: NSViewRepresentable {
     }
 
     private func configure(_ view: GrabView) {
-        let id = memo.id
-        let line = line
-        view.text = memo.text
-        view.makeDragImage = { line.cardImage(for: memo) }
-        view.onClick = { line.edit(id) }
-        view.onCopy = { line.copy(id) }
-        view.onDoubleClick = { line.edit(id) }
-        view.onDragStart = { line.draggingID = id }
-        view.onDragEnd = { line.draggingID = nil }
-        view.onReorderStart = { line.startReorder(id) }
-        view.onReorderMove = { x in line.reorder(id, toX: x) }
-        view.onReorderEnd = { line.endReorder(id) }
-        view.onReorderCancel = { line.cancelReorder(id) }
-        view.onTakeDown = { line.takeDown(id) }
-        view.onPressChange = { pressed in line.pressedID = pressed ? id : nil }
-        view.menuProvider = {
-            let menu = NSMenu()
-            // Items say themselves whether they can be used.
-            menu.autoenablesItems = false
-            menu.addItem(ClosureMenuItem(L("Edit")) { line.edit(id) })
-            menu.addItem(ClosureMenuItem(L("Copy")) { line.copy(id) })
-            menu.addItem(ClosureMenuItem(L("New Memo")) { [weak line] in
-                guard let line else { return }
-                line.edit(line.add())
-            })
-
-            let paperItem = NSMenuItem(title: L("Paper"), action: nil, keyEquivalent: "")
-            let papers = NSMenu()
-            for paper in Paper.allCases {
-                let item = ClosureMenuItem(paper.name) { line.setPaper(id, paper) }
-                item.state = memo.paper == paper ? .on : .off
-                papers.addItem(item)
-            }
-            paperItem.submenu = papers
-            menu.addItem(paperItem)
-
-            let left = ClosureMenuItem(L("Move Left")) { line.move(id, by: -1) }
-            left.isEnabled = !line.neighbours(of: id, toTheLeft: true).isEmpty
-            menu.addItem(left)
-            let right = ClosureMenuItem(L("Move Right")) { line.move(id, by: 1) }
-            right.isEnabled = !line.neighbours(of: id, toTheLeft: false).isEmpty
-            menu.addItem(right)
-
-            menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem(L("Take Down")) { line.takeDown(id) })
-            let allLeft = ClosureMenuItem(L("Take down everything to the left")) { line.takeDown(id, toTheLeft: true) }
-            allLeft.isEnabled = !line.neighbours(of: id, toTheLeft: true).isEmpty
-            menu.addItem(allLeft)
-            let allRight = ClosureMenuItem(L("Take down everything to the right")) { line.takeDown(id, toTheLeft: false) }
-            allRight.isEnabled = !line.neighbours(of: id, toTheLeft: false).isEmpty
-            menu.addItem(allRight)
-            return menu
-        }
+        view.memo = memo
+        view.line = line
     }
 }
 
@@ -87,20 +36,50 @@ final class GrabView: NSView, NSDraggingSource {
     /// What the pointer is over, in the corners of the card.
     private enum Corner { case copy, cross }
 
-    var text = ""
-    var makeDragImage: () -> NSImage? = { nil }
-    var onClick: () -> Void = {}
-    var onCopy: () -> Void = {}
-    var onDoubleClick: () -> Void = {}
-    var onDragStart: () -> Void = {}
-    var onDragEnd: () -> Void = {}
-    var onReorderStart: () -> Void = {}
-    var onReorderMove: (CGFloat) -> Void = { _ in }
-    var onReorderEnd: () -> Void = {}
-    var onReorderCancel: () -> Void = {}
-    var onTakeDown: () -> Void = {}
-    var onPressChange: (Bool) -> Void = { _ in }
-    var menuProvider: () -> NSMenu = { NSMenu() }
+    var memo: Memo?
+    weak var line: Line?
+
+    private func makeMenu(for memo: Memo, on line: Line) -> NSMenu {
+        let id = memo.id
+        let hasLeft = !line.neighbours(of: id, toTheLeft: true).isEmpty
+        let hasRight = !line.neighbours(of: id, toTheLeft: false).isEmpty
+        let menu = NSMenu()
+        // Items say themselves whether they can be used.
+        menu.autoenablesItems = false
+        menu.addItem(ClosureMenuItem(L("Edit")) { line.edit(id) })
+        menu.addItem(ClosureMenuItem(L("Copy")) { line.copy(id) })
+        menu.addItem(ClosureMenuItem(L("New Memo")) { [weak line] in
+            guard let line else { return }
+            line.edit(line.add())
+        })
+
+        let paperItem = NSMenuItem(title: L("Paper"), action: nil, keyEquivalent: "")
+        let papers = NSMenu()
+        for paper in Paper.allCases {
+            let item = ClosureMenuItem(paper.name) { line.setPaper(id, paper) }
+            item.state = memo.paper == paper ? .on : .off
+            papers.addItem(item)
+        }
+        paperItem.submenu = papers
+        menu.addItem(paperItem)
+
+        let left = ClosureMenuItem(L("Move Left")) { line.move(id, by: -1) }
+        left.isEnabled = hasLeft
+        menu.addItem(left)
+        let right = ClosureMenuItem(L("Move Right")) { line.move(id, by: 1) }
+        right.isEnabled = hasRight
+        menu.addItem(right)
+
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(L("Take Down")) { line.takeDown(id) })
+        let allLeft = ClosureMenuItem(L("Take down everything to the left")) { line.takeDown(id, toTheLeft: true) }
+        allLeft.isEnabled = hasLeft
+        menu.addItem(allLeft)
+        let allRight = ClosureMenuItem(L("Take down everything to the right")) { line.takeDown(id, toTheLeft: false) }
+        allRight.isEnabled = hasRight
+        menu.addItem(allRight)
+        return menu
+    }
 
     private var downPoint: NSPoint?
     private var startedDrag = false
@@ -129,34 +108,35 @@ final class GrabView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard let memo, let line else { return }
+        endPress()
         switch corner(event) {
         case .copy:
             downPoint = nil
-            onCopy()
+            line.copy(memo.id)
             return
         case .cross:
             downPoint = nil
-            onTakeDown()
+            line.takeDown(memo.id)
             return
         case nil:
             break
         }
         if event.clickCount == 2 {
             downPoint = nil
-            onDoubleClick()
+            line.edit(memo.id)
             return
         }
         downPoint = event.locationInWindow
         startedDrag = false
         reordering = false
         didLongPress = false
-        onPressChange(true)
-        holdTimer?.invalidate()
+        line.pressedID = memo.id
         holdTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDuration, repeats: false) { [weak self] _ in
             guard let self, self.downPoint != nil, !self.startedDrag else { return }
             self.didLongPress = true
-            self.onPressChange(false)
-            self.onClick()
+            self.endPress()
+            self.openEditor()
         }
     }
 
@@ -166,23 +146,42 @@ final class GrabView: NSView, NSDraggingSource {
         guard event.stage == 2, downPoint != nil, !startedDrag, !didLongPress else { return }
         didLongPress = true
         endPress()
-        onClick()
+        openEditor()
     }
 
     private func endPress() {
         holdTimer?.invalidate()
         holdTimer = nil
-        onPressChange(false)
+        if let memo, let line, line.pressedID == memo.id {
+            line.pressedID = nil
+        }
+    }
+
+    private func openEditor() {
+        if let memo { line?.edit(memo.id) }
+    }
+
+    deinit {
+        holdTimer?.invalidate()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            endPress()
+            downPoint = nil
+            cancelReorderIfNeeded()
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = downPoint, !didLongPress else { return }
+        guard let memo, let line, let start = downPoint, !didLongPress else { return }
         let p = event.locationInWindow
         let onLine = window?.contentView.map { $0.bounds.contains(p) } ?? false
 
         if reordering {
             if onLine {
-                onReorderMove(p.x)
+                line.reorder(memo.id, toX: p.x)
                 return
             }
             // Slid off the bottom: the order it was dragged away from comes
@@ -194,22 +193,23 @@ final class GrabView: NSView, NSDraggingSource {
         if onLine {
             reordering = true
             endPress()
-            onReorderStart()
-            onReorderMove(p.x)
+            line.startReorder(memo.id)
+            line.reorder(memo.id, toX: p.x)
             return
         }
 
-        guard !text.isEmpty, let image = makeDragImage() else { return }
+        guard !memo.text.isEmpty else { return }
+        let image = line.cardImage(for: memo)
         startedDrag = true
         endPress()
 
-        let item = NSDraggingItem(pasteboardWriter: text as NSString)
+        let item = NSDraggingItem(pasteboardWriter: memo.text as NSString)
         item.setDraggingFrame(imageFrame(for: image, at: p), contents: image)
         let session = beginDraggingSession(with: [item], event: event, source: self)
         // Released where nothing accepts it: it flies back to the line.
         session.animatesToStartingPositionsOnCancelOrFail = true
         GrabView.isDragging = true
-        onDragStart()
+        line.draggingID = memo.id
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -220,17 +220,18 @@ final class GrabView: NSView, NSDraggingSource {
         }
         if reordering {
             reordering = false
-            onReorderEnd()
+            if let memo { line?.endReorder(memo.id) }
             return
         }
-        if downPoint != nil && !startedDrag && !didLongPress && event.clickCount == 1 { onClick() }
+        if downPoint != nil && !startedDrag && !didLongPress && event.clickCount == 1 { openEditor() }
     }
 
     override func rightMouseDown(with event: NSEvent) {
         // The menu runs until it closes, and the line stays down meanwhile.
+        guard let memo, let line else { return }
         GrabView.isShowingMenu = true
-        NSMenu.popUpContextMenu(menuProvider(), with: event, for: self)
-        GrabView.isShowingMenu = false
+        defer { GrabView.isShowingMenu = false }
+        NSMenu.popUpContextMenu(makeMenu(for: memo, on: line), with: event, for: self)
     }
 
     // MARK: NSDraggingSource
@@ -244,7 +245,7 @@ final class GrabView: NSView, NSDraggingSource {
         GrabView.isDragging = false
         startedDrag = false
         downPoint = nil
-        onDragEnd()
+        if let memo, let line, line.draggingID == memo.id { line.draggingID = nil }
     }
 
     /// The drag preview, centred on the pointer: by the time the text leaves
@@ -263,7 +264,7 @@ final class GrabView: NSView, NSDraggingSource {
     private func cancelReorderIfNeeded() {
         guard reordering else { return }
         reordering = false
-        onReorderCancel()
+        if let memo { line?.cancelReorder(memo.id) }
     }
 }
 

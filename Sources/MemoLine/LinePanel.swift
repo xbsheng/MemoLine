@@ -39,14 +39,16 @@ final class LinePanel: NSPanel {
     /// pointer: that is where the new memo just landed.
     static func screenUnderPointer() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
-        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
-            ?? NSScreen.main ?? NSScreen.screens.first
+        let screens = NSScreen.screens
+        return screens.first { NSMouseInRect(mouse, $0.frame, false) }
+            ?? NSScreen.main ?? screens.first
     }
 
     func placeOnScreen(_ screen: NSScreen? = nil) {
         guard let visible = (screen ?? LinePanel.screenUnderPointer())?.visibleFrame else { return }
-        let target = NSRect(x: visible.minX, y: visible.maxY - Layout.panelHeight,
-                            width: visible.width, height: Layout.panelHeight)
+        let height = Layout.panelHeight
+        let target = NSRect(x: visible.minX, y: visible.maxY - height,
+                            width: visible.width, height: height)
         if frame != target { setFrame(target, display: true) }
     }
 }

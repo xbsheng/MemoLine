@@ -2,19 +2,32 @@ import SwiftUI
 
 /// One memo with its clothespin. All the charm lives here: it drops onto the
 /// line, swings, sways with the breeze and slips off when you take it down.
-struct MemoView: View {
+struct MemoView: View, Equatable {
     let memo: Memo
-    @ObservedObject var line: Line
+    let line: Line
+    let scale: CGFloat
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let copied: Bool
+    let dragging: Bool
+    let reordering: Bool
+    let pressed: Bool
+    let falling: Bool
+    let gust: Int
 
     @State private var swing: Double = 0
     @State private var arrived = false
     @State private var hovering = false
+    @State private var breezeTask: Task<Void, Never>?
+    @State private var settleTask: Task<Void, Never>?
 
-    private var copied: Bool { line.copiedID == memo.id }
-    private var dragging: Bool { line.draggingID == memo.id }
-    private var reordering: Bool { line.reorderID == memo.id }
-    private var pressed: Bool { line.pressedID == memo.id }
-    private var falling: Bool { line.falling.contains(memo.id) }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.memo == rhs.memo && lhs.line === rhs.line
+            && lhs.scale == rhs.scale && lhs.cardWidth == rhs.cardWidth && lhs.cardHeight == rhs.cardHeight
+            && lhs.copied == rhs.copied && lhs.dragging == rhs.dragging
+            && lhs.reordering == rhs.reordering && lhs.pressed == rhs.pressed
+            && lhs.falling == rhs.falling && lhs.gust == rhs.gust
+    }
 
     var body: some View {
         VStack(spacing: -12) {
@@ -28,8 +41,10 @@ struct MemoView: View {
         .opacity(falling ? 0 : (arrived ? 1 : 0))
         .animation(.easeIn(duration: 0.5), value: falling)
         .onAppear(perform: arrive)
-        .onChange(of: line.gust) { _ in breeze() }
-        .onChange(of: copied) { isCopied in if isCopied { nudge(3) } }
+        .onDisappear(perform: cancelSwingTasks)
+        .onChange(of: gust) { _ in if !falling { breeze() } }
+        .onChange(of: copied) { isCopied in if isCopied && !falling { nudge(3) } }
+        .onChange(of: falling) { isFalling in if isFalling { cancelSwingTasks() } }
     }
 
     private var display: String {
@@ -42,14 +57,14 @@ struct MemoView: View {
                 .fill(memo.paper.color)
 
             Text(display)
-                .font(.system(size: 12.5 * Layout.size.scale, weight: .medium))
+                .font(.system(size: 12.5 * scale, weight: .medium))
                 .foregroundStyle(memo.paper.ink.opacity(memo.text.isEmpty ? 0.35 : 0.82))
                 .lineSpacing(3.5)
                 .multilineTextAlignment(.leading)
-                .frame(width: Layout.cardWidth - 30, height: Layout.cardHeight - 28, alignment: .topLeading)
+                .frame(width: cardWidth - 30, height: cardHeight - 28, alignment: .topLeading)
                 .padding(15)
         }
-        .frame(width: Layout.cardWidth, height: Layout.cardHeight)
+        .frame(width: cardWidth, height: cardHeight)
         // A sheet of paper: a hairline edge and a soft shadow, nothing more.
         .overlay(
             RoundedRectangle(cornerRadius: Frame.radius, style: .continuous)
@@ -99,16 +114,31 @@ struct MemoView: View {
 
     private func breeze() {
         let delay = Double.random(in: 0...0.35)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        breezeTask?.cancel()
+        breezeTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            breezeTask = nil
             nudge(Double.random(in: 1.6...3.4))
         }
     }
 
     private func nudge(_ degrees: Double) {
         withAnimation(.easeOut(duration: 0.3)) { swing = degrees }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            settleTask = nil
             withAnimation(.interpolatingSpring(stiffness: 38, damping: 2.4)) { swing = 0 }
         }
+    }
+
+    private func cancelSwingTasks() {
+        breezeTask?.cancel()
+        breezeTask = nil
+        settleTask?.cancel()
+        settleTask = nil
     }
 }
 

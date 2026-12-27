@@ -21,10 +21,14 @@ enum Layout {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "lineSize") }
     }
 
-    static var cardWidth: CGFloat { (168 * size.scale).rounded() }
-    static var cardHeight: CGFloat { (122 * size.scale).rounded() }
-    static var spacing: CGFloat { cardWidth + 24 }
-    static var panelHeight: CGFloat { cardHeight + 110 }
+    static var cardWidth: CGFloat { cardWidth(at: size.scale) }
+    static var cardHeight: CGFloat { cardHeight(at: size.scale) }
+    static func cardWidth(at scale: CGFloat) -> CGFloat { (168 * scale).rounded() }
+    static func cardHeight(at scale: CGFloat) -> CGFloat { (122 * scale).rounded() }
+    static var spacing: CGFloat { spacing(for: cardWidth) }
+    static func spacing(for cardWidth: CGFloat) -> CGFloat { cardWidth + 24 }
+    static var panelHeight: CGFloat { panelHeight(for: cardHeight) }
+    static func panelHeight(for cardHeight: CGFloat) -> CGFloat { cardHeight + 110 }
     static let ropeTop: CGFloat = 10
     static let pinAbove: CGFloat = 9.5
 
@@ -47,13 +51,20 @@ enum Layout {
     /// `scroll` brings older ones in from the left. Otherwise (a line hung
     /// on a wider screen) they move closer together so none is past the edge.
     static func x(index: Int, count: Int, width: CGFloat, visible: Int, scroll: CGFloat) -> CGFloat {
-        if Line.keepOnLine != nil && count > visible {
+        cardPositions(count: count, width: width, visible: visible,
+                      scroll: scroll, spacing: spacing)(index)
+    }
+
+    static func cardPositions(count: Int, width: CGFloat, visible: Int,
+                              scroll: CGFloat, spacing: CGFloat) -> (Int) -> CGFloat {
+        if count > visible && Line.keepOnLine != nil {
             let newest = width / 2 + CGFloat(visible - 1) * spacing / 2
-            return newest - CGFloat(count - 1 - index) * spacing + scroll
+            return { newest - CGFloat(count - 1 - $0) * spacing + scroll }
         }
         let gaps = CGFloat(max(count - 1, 0))
         let step = gaps > 0 ? min(spacing, max(0, width - 200) / gaps) : spacing
-        return width / 2 - gaps * step / 2 + CGFloat(index) * step
+        let first = width / 2 - gaps * step / 2
+        return { first + CGFloat($0) * step }
     }
 }
 
@@ -63,38 +74,52 @@ struct LineView: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
+            let scale = Layout.size.scale
+            let cardWidth = Layout.cardWidth(at: scale)
+            let cardHeight = Layout.cardHeight(at: scale)
+            let panelHeight = Layout.panelHeight(for: cardHeight)
+            let memos = line.memos
+            let positionX = Layout.cardPositions(count: memos.count, width: width,
+                                                 visible: line.visibleCount, scroll: line.scroll,
+                                                 spacing: Layout.spacing(for: cardWidth))
+            let falling = line.falling
+            let noLiveMemos = memos.allSatisfy { falling.contains($0.id) }
             ZStack(alignment: .topLeading) {
                 Rope(width: width)
 
-                if line.liveCount == 0 && line.falling.isEmpty {
+                if noLiveMemos && falling.isEmpty {
                     Hint()
                         .position(x: width / 2, y: Layout.ropeY(x: width / 2, width: width) + 34)
                         .transition(.opacity)
                 }
 
-                ForEach(Array(line.memos.enumerated()), id: \.element.id) { index, memo in
-                    let x = Layout.x(index: index, count: line.memos.count, width: width,
-                                     visible: line.visibleCount, scroll: line.scroll)
+                ForEach(Array(memos.enumerated()), id: \.element.id) { index, memo in
+                    let x = positionX(index)
                     let ropeY = Layout.ropeY(x: x, width: width)
-                    MemoView(memo: memo, line: line)
-                        .frame(width: Layout.cardWidth, height: Layout.panelHeight - ropeY, alignment: .top)
+                    MemoView(memo: memo, line: line, scale: scale,
+                             cardWidth: cardWidth, cardHeight: cardHeight,
+                             copied: line.copiedID == memo.id, dragging: line.draggingID == memo.id,
+                             reordering: line.reorderID == memo.id, pressed: line.pressedID == memo.id,
+                             falling: falling.contains(memo.id), gust: line.gust)
+                        .equatable()
+                        .frame(width: cardWidth, height: panelHeight - ropeY, alignment: .top)
                         // Cards scrolled towards an edge fade out before they reach it.
                         .opacity(min(1, max(0, min(x, width - x) / 90)))
-                        .position(x: x, y: ropeY - Layout.pinAbove + (Layout.panelHeight - ropeY) / 2)
+                        .position(x: x, y: ropeY - Layout.pinAbove + (panelHeight - ropeY) / 2)
                 }
 
                 LineControls(line: line, width: width)
-                    .frame(width: width, height: Layout.panelHeight, alignment: .topLeading)
+                    .frame(width: width, height: panelHeight, alignment: .topLeading)
             }
             // Cards shuffle quickly while one is being dragged along the
             // line, and settle with a spring when the drag is over.
             .animation(line.reorderID == nil ? .spring(response: 0.55, dampingFraction: 0.78)
                                              : .interactiveSpring(response: 0.24, dampingFraction: 0.86),
-                       value: line.memos.map(\.id))
-            .animation(.easeInOut(duration: 0.3), value: line.liveCount == 0)
+                       value: memos.map(\.id))
+            .animation(.easeInOut(duration: 0.3), value: noLiveMemos)
             // Tucked away, the whole line waits above the top edge and slides
             // out from under the menu bar, the way an auto-hiding Dock does.
-            .offset(y: line.revealed ? 0 : -(Layout.panelHeight + 12))
+            .offset(y: line.revealed ? 0 : -(panelHeight + 12))
             .animation(line.revealed ? .spring(response: 0.42, dampingFraction: 0.82)
                                      : .easeIn(duration: 0.22), value: line.revealed)
         }
@@ -135,6 +160,8 @@ struct Rope: View {
     }
 
     var body: some View {
+        let path = path
+        let fade = Layout.ropeFade(width: width)
         ZStack {
             path.stroke(Color.black.opacity(0.22), lineWidth: 1.4).offset(y: 1.2).blur(radius: 1.2)
             path.stroke(Color(white: 0.55), lineWidth: 1.2)
@@ -145,8 +172,8 @@ struct Rope: View {
         .mask(
             LinearGradient(stops: [
                 .init(color: .clear, location: 0),
-                .init(color: .black, location: Layout.ropeFade(width: width)),
-                .init(color: .black, location: 1 - Layout.ropeFade(width: width)),
+                .init(color: .black, location: fade),
+                .init(color: .black, location: 1 - fade),
                 .init(color: .clear, location: 1),
             ], startPoint: .leading, endPoint: .trailing)
         )
@@ -157,7 +184,7 @@ struct Rope: View {
 /// The two things you do to the whole line, hung at the end of the rope like
 /// everything else: write a new memo, or tuck the line away.
 struct LineControls: View {
-    @ObservedObject var line: Line
+    let line: Line
     let width: CGFloat
 
     private var newX: CGFloat { width - 54 }

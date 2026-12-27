@@ -10,7 +10,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
     private static let size = NSSize(width: 340, height: 250)
 
     private var window: NSWindow?
-    private var commit: ((String) -> Void)?
+    private var session: UUID?
     private var close: (() -> Void)?
 
     /// Opens the editor under the line. `top` is the bottom edge of the line
@@ -19,15 +19,25 @@ final class MemoEditor: NSObject, NSWindowDelegate {
               commit: @escaping (String) -> Void,
               paper: @escaping (Paper) -> Void,
               close: @escaping () -> Void) {
-        self.commit = commit
+        let session = UUID()
+        self.session = session
         self.close = close
 
         let host = NSHostingView(rootView: EditorView(
             text: memo.text,
             paper: memo.paper,
-            onCommit: { [weak self] text in self?.commit?(text) },
-            onPaper: paper,
-            onClose: { [weak self] in self?.closeFromInside() }))
+            onCommit: { [weak self] text in
+                guard self?.session == session else { return }
+                commit(text)
+            },
+            onPaper: { [weak self] choice in
+                guard self?.session == session else { return }
+                paper(choice)
+            },
+            onClose: { [weak self] in
+                guard self?.session == session else { return }
+                self?.closeFromInside()
+            }))
         host.frame = NSRect(origin: .zero, size: Self.size)
 
         let window = self.window ?? makeWindow()
@@ -50,10 +60,11 @@ final class MemoEditor: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === window else { return }
+        guard let window, (notification.object as? NSWindow) === window else { return }
         let close = self.close
         self.close = nil
-        commit = nil
+        session = nil
+        window.contentView = nil
         close?()
     }
 
@@ -183,7 +194,8 @@ private struct MemoTextView: NSViewRepresentable {
         guard let textView = scrollView.documentView as? NSTextView else { return }
         context.coordinator.onCommit = onCommit
         context.coordinator.onDone = onDone
-        if textView.string != text { textView.string = text }
+        // The initial text belongs to this host. Palette updates must leave
+        // the live text, selection, undo history, and marked text intact.
         context.coordinator.focus(textView)
     }
 
@@ -201,7 +213,13 @@ private struct MemoTextView: NSViewRepresentable {
         func focus(_ textView: NSTextView) {
             guard !focused else { return }
             focused = true
-            DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+            DispatchQueue.main.async { [weak self, weak textView] in
+                guard let self, let textView, let window = textView.window else {
+                    self?.focused = false
+                    return
+                }
+                self.focused = window.makeFirstResponder(textView)
+            }
         }
 
         func textDidChange(_ notification: Notification) {
