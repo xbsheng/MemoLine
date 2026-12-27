@@ -14,7 +14,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var mouseTimer: Timer?
     private var clickMonitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    private var retractWork: DispatchWorkItem?
 
     /// Whether the panel is ordered in. It can be in and still tucked away
     /// above the top edge, like an auto-hiding Dock.
@@ -101,9 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let screenObserver = notifications.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.panel.placeOnScreen()
-            self?.updateCapacity()
-            self?.refresh()
+            self?.screenParametersChanged()
         }
         observers.append((notifications, screenObserver))
 
@@ -129,7 +126,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         mouseTimer?.invalidate()
-        retractWork?.cancel()
         for monitor in clickMonitors { NSEvent.removeMonitor(monitor) }
         for (center, observer) in observers { center.removeObserver(observer) }
     }
@@ -212,13 +208,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         line.edit(line.add())
     }
 
+    private func screenParametersChanged() {
+        panel.screenParametersChanged()
+        updateCapacity()
+        if let id = line.editingID, let visible = panel.placementScreen?.visibleFrame {
+            MemoEditor.shared.place(top: panel.frame.minY,
+                                    centerX: cardCenterX(for: id) ?? visible.midX,
+                                    screen: visible)
+        }
+        refresh()
+    }
+
     private func openEditor(for memo: Memo) {
         keepOpen = true
         wanted = true
         refresh()
         reveal(pinned: true)
 
-        let visible = (panel.screen ?? LinePanel.screenUnderPointer())?.visibleFrame
+        let visible = (panel.placementScreen ?? LinePanel.screenUnderPointer())?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         MemoEditor.shared.edit(
             memo,
@@ -280,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Decides whether the panel is ordered in at all: something to show,
     /// and no full screen app on that screen.
     private func refresh() {
-        let screen = panel.screen ?? LinePanel.screenUnderPointer()
+        let screen = panel.placementScreen ?? LinePanel.screenUnderPointer()
         if wanted && !(screen.map(FullScreen.blocksLine(on:)) ?? false) {
             present()
         } else {
@@ -293,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isPresent = true
         panel.alphaValue = 1
         // The window itself only comes in while the line is down; see setRevealed.
-        if isRevealed { panel.orderFrontRegardless() }
+        if isRevealed { panel.showLine() }
     }
 
     private func dismiss() {
@@ -319,20 +326,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Tucked away, the line leaves no window behind: an invisible strip
         // over the top of the screen would still sit above other apps for
         // anything that checks what is on top, like screen automation.
-        retractWork?.cancel()
-        retractWork = nil
         if on {
-            if isPresent { panel.orderFrontRegardless() }
-        } else {
-            let work = DispatchWorkItem { [weak self] in
-                self?.panel.orderOut(nil)
-                self?.retractWork = nil
+            if isPresent {
+                updateMousePassThrough(NSEvent.mouseLocation)
+                panel.showLine()
             }
-            retractWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        } else {
+            panel.retractLine()
             pinned = false
             peekUntil = .distantPast
-            panel.ignoresMouseEvents = true
         }
     }
 
@@ -425,8 +427,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if now.timeIntervalSince(since) >= Self.revealDelay {
                     hotZoneSince = nil
                     guard !FullScreen.blocksLine(on: screen) else { return }
-                    if panel.screen != screen {
-                        panel.placeOnScreen()
+                    if panel.placementScreen != screen {
+                        panel.placeOnScreen(screen)
                         updateCapacity()
                     }
                     wanted = true
@@ -444,11 +446,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The line's zone runs from its lowest point up to the top of the
         // screen, menu bar included, so moving up never hides it.
         var zone = panel.frame
-        if let screen = panel.screen { zone.size.height = screen.frame.maxY - zone.minY }
+        if let screen = panel.placementScreen { zone.size.height = screen.frame.maxY - zone.minY }
         let inside = NSMouseInRect(mouse, zone, false)
         if inside && pinned { pinned = false }
 
-        let busy = pinned || GrabView.isDragging || GrabView.isShowingMenu
+        let busy = pinned || line.draggingID != nil || GrabView.isShowingMenu
             || line.pressedID != nil || line.editingID != nil || now < peekUntil
         if inside || busy {
             awaySince = nil
@@ -474,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateMousePassThrough(_ mouse: NSPoint) {
         // A card being dragged along the line, or out of it, keeps the whole
         // panel live: the pointer must not fall through mid-drag.
-        guard !GrabView.isDragging, line.reorderID == nil else { return }
+        guard line.draggingID == nil, line.reorderID == nil else { return }
         let local = panel.convertPoint(fromScreen: mouse)
         let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
         var overCard = line.hitRects.values.contains { $0.insetBy(dx: -4, dy: -4).contains(flipped) }
@@ -538,7 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setSize(_ size: Layout.Size) {
         guard size != Layout.size else { return }
         Layout.size = size
-        panel.placeOnScreen(panel.screen)
+        panel.placeOnScreen(panel.placementScreen)
         updateCapacity()
     }
 

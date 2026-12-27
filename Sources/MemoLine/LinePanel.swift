@@ -21,6 +21,36 @@ final class LinePanel: NSPanel {
         contentView = content
     }
 
+    private var retractWork: DispatchWorkItem?
+    private var displayID: NSNumber?
+
+    var placementScreen: NSScreen? {
+        NSScreen.screens.first { Self.displayID(of: $0) == displayID }
+    }
+
+    /// Keep the current display when its geometry changes and fall back to the
+    /// pointer if that display has disconnected.
+    func screenParametersChanged() {
+        placeOnScreen(placementScreen)
+    }
+
+    func showLine() {
+        retractWork?.cancel()
+        retractWork = nil
+        orderFrontRegardless()
+    }
+
+    func retractLine() {
+        ignoresMouseEvents = true
+        retractWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.orderOut(nil)
+            self?.retractWork = nil
+        }
+        retractWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
     /// Two-finger swipes and the scroll wheel, for moving along a long line.
     var onScroll: ((NSEvent) -> Void)?
 
@@ -44,8 +74,14 @@ final class LinePanel: NSPanel {
             ?? NSScreen.main ?? screens.first
     }
 
+    private static func displayID(of screen: NSScreen) -> NSNumber? {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
+
     func placeOnScreen(_ screen: NSScreen? = nil) {
-        guard let visible = (screen ?? LinePanel.screenUnderPointer())?.visibleFrame else { return }
+        guard let screen = screen ?? Self.screenUnderPointer() else { return }
+        displayID = Self.displayID(of: screen)
+        let visible = screen.visibleFrame
         let height = Layout.panelHeight
         let target = NSRect(x: visible.minX, y: visible.maxY - height,
                             width: visible.width, height: height)

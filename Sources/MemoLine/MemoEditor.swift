@@ -12,6 +12,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var session: UUID?
     private var close: (() -> Void)?
+    private weak var textView: MemoInputView?
 
     /// Opens the editor under the line. `top` is the bottom edge of the line
     /// panel, `centerX` the middle of the card, both in screen coordinates.
@@ -19,6 +20,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
               commit: @escaping (String) -> Void,
               paper: @escaping (Paper) -> Void,
               close: @escaping () -> Void) {
+        textView?.unmarkText()
         let session = UUID()
         self.session = session
         self.close = close
@@ -34,6 +36,10 @@ final class MemoEditor: NSObject, NSWindowDelegate {
                 guard self?.session == session else { return }
                 paper(choice)
             },
+            onInstall: { [weak self] textView in
+                guard self?.session == session else { return }
+                self?.textView = textView
+            },
             onClose: { [weak self] in
                 guard self?.session == session else { return }
                 self?.closeFromInside()
@@ -45,13 +51,17 @@ final class MemoEditor: NSObject, NSWindowDelegate {
         window.contentView = host
         self.window = window
 
-        var x = centerX - Self.size.width / 2
-        x = min(max(x, screen.minX + 12), screen.maxX - Self.size.width - 12)
-        let y = max(top - 12 - Self.size.height, screen.minY + 12)
-        window.setFrameOrigin(NSPoint(x: x, y: y))
-
+        place(top: top, centerX: centerX, screen: screen)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func place(top: CGFloat, centerX: CGFloat, screen: NSRect) {
+        guard let window else { return }
+        let inset = screen.insetBy(dx: 12, dy: 12)
+        let x = max(inset.minX, min(centerX - window.frame.width / 2, inset.maxX - window.frame.width))
+        let y = max(inset.minY, min(top - 12 - window.frame.height, inset.maxY - window.frame.height))
+        window.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
     /// The Done button and Escape both come here.
@@ -61,6 +71,8 @@ final class MemoEditor: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window, (notification.object as? NSWindow) === window else { return }
+        textView?.unmarkText()
+        textView = nil
         let close = self.close
         self.close = nil
         session = nil
@@ -89,21 +101,23 @@ private struct EditorView: View {
     let onCommit: (String) -> Void
     let onPaper: (Paper) -> Void
     let onClose: () -> Void
+    let onInstall: (MemoInputView) -> Void
 
     init(text: String, paper: Paper,
          onCommit: @escaping (String) -> Void,
          onPaper: @escaping (Paper) -> Void,
-         onClose: @escaping () -> Void) {
+         onInstall: @escaping (MemoInputView) -> Void, onClose: @escaping () -> Void) {
         self.text = text
         _paper = State(initialValue: paper)
         self.onCommit = onCommit
         self.onPaper = onPaper
         self.onClose = onClose
+        self.onInstall = onInstall
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            MemoTextView(text: text, onCommit: onCommit, onDone: onClose)
+            MemoTextView(text: text, onCommit: onCommit, onDone: onClose, onInstall: onInstall)
                 .padding(.horizontal, 8)
                 .padding(.top, 6)
 
@@ -148,12 +162,13 @@ private struct MemoTextView: NSViewRepresentable {
     let text: String
     let onCommit: (String) -> Void
     let onDone: () -> Void
+    let onInstall: (MemoInputView) -> Void
 
     static let font = NSFont.systemFont(ofSize: 14)
     static let ink = NSColor(srgbRed: 0.16, green: 0.15, blue: 0.14, alpha: 1)
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onCommit: onCommit, onDone: onDone)
+        Coordinator(onDone: onDone)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -169,7 +184,7 @@ private struct MemoTextView: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 4
 
-        let textView = NSTextView(frame: scrollView.contentView.bounds)
+        let textView = MemoInputView(frame: scrollView.contentView.bounds)
         textView.drawsBackground = false
         textView.isRichText = false
         textView.allowsUndo = true
@@ -184,15 +199,17 @@ private struct MemoTextView: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.defaultParagraphStyle = paragraph
         textView.typingAttributes = [.font: Self.font, .foregroundColor: Self.ink, .paragraphStyle: paragraph]
-        textView.delegate = context.coordinator
         textView.string = text
+        textView.delegate = context.coordinator
+        textView.onCommit = onCommit
+        onInstall(textView)
         scrollView.documentView = textView
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = scrollView.documentView as? NSTextView else { return }
-        context.coordinator.onCommit = onCommit
+        guard let textView = scrollView.documentView as? MemoInputView else { return }
+        textView.onCommit = onCommit
         context.coordinator.onDone = onDone
         // The initial text belongs to this host. Palette updates must leave
         // the live text, selection, undo history, and marked text intact.
@@ -200,12 +217,10 @@ private struct MemoTextView: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var onCommit: (String) -> Void
         var onDone: () -> Void
         private var focused = false
 
-        init(onCommit: @escaping (String) -> Void, onDone: @escaping () -> Void) {
-            self.onCommit = onCommit
+        init(onDone: @escaping () -> Void) {
             self.onDone = onDone
         }
 
@@ -222,16 +237,51 @@ private struct MemoTextView: NSViewRepresentable {
             }
         }
 
-        func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            onCommit(textView.string)
-        }
-
         /// Escape closes the editor, as it does in any other small window.
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            guard selector == #selector(NSResponder.cancelOperation(_:)), !textView.hasMarkedText() else { return false }
             onDone()
             return true
         }
+    }
+}
+
+/// The backing string temporarily contains input-method candidates. Publish it
+/// only when AppKit has finished changing the marked range.
+final class MemoInputView: NSTextView {
+    var onCommit: ((String) -> Void)? {
+        didSet { if oldValue == nil { lastCommittedText = string } }
+    }
+    private var inputUpdateDepth = 0
+    private var lastCommittedText: String?
+
+    override func didChangeText() {
+        super.didChangeText()
+        publishCommittedText()
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        updateInput { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        updateInput { super.insertText(string, replacementRange: replacementRange) }
+    }
+
+    override func unmarkText() {
+        updateInput { super.unmarkText() }
+    }
+
+    private func updateInput(_ update: () -> Void) {
+        inputUpdateDepth += 1
+        update()
+        inputUpdateDepth -= 1
+        publishCommittedText()
+    }
+
+    private func publishCommittedText() {
+        guard inputUpdateDepth == 0, !hasMarkedText(), let onCommit, lastCommittedText != string else { return }
+        lastCommittedText = string
+        onCommit(string)
     }
 }

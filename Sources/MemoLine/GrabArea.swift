@@ -29,7 +29,6 @@ struct GrabArea: NSViewRepresentable {
 }
 
 final class GrabView: NSView, NSDraggingSource {
-    static var isDragging = false
     /// A card's menu is open. It reaches past the line, so the line waits.
     static var isShowingMenu = false
 
@@ -84,6 +83,9 @@ final class GrabView: NSView, NSDraggingSource {
     private var downPoint: NSPoint?
     private var startedDrag = false
     private var reordering = false
+    private var moved = false
+    private var dragID: UUID?
+    private weak var dragLine: Line?
     private var holdTimer: Timer?
     private var didLongPress = false
 
@@ -130,6 +132,7 @@ final class GrabView: NSView, NSDraggingSource {
         downPoint = event.locationInWindow
         startedDrag = false
         reordering = false
+        moved = false
         didLongPress = false
         line.pressedID = memo.id
         holdTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDuration, repeats: false) { [weak self] _ in
@@ -143,7 +146,7 @@ final class GrabView: NSView, NSDraggingSource {
     /// A force click on a trackpad opens the editor, as it does in Finder.
     /// It counts instead of the click and of a long press.
     override func pressureChange(with event: NSEvent) {
-        guard event.stage == 2, downPoint != nil, !startedDrag, !didLongPress else { return }
+        guard event.stage == 2, downPoint != nil, !moved, !didLongPress else { return }
         didLongPress = true
         endPress()
         openEditor()
@@ -177,39 +180,42 @@ final class GrabView: NSView, NSDraggingSource {
     override func mouseDragged(with event: NSEvent) {
         guard let memo, let line, let start = downPoint, !didLongPress else { return }
         let p = event.locationInWindow
-        let onLine = window?.contentView.map { $0.bounds.contains(p) } ?? false
+        let content = window?.contentView
+        let localPoint = content?.convert(p, from: nil) ?? p
+        let onLine = content?.bounds.contains(localPoint) ?? false
 
         if reordering {
             if onLine {
-                line.reorder(memo.id, toX: p.x)
+                line.reorder(memo.id, toX: localPoint.x)
                 return
             }
             // Slid off the bottom: the order it was dragged away from comes
             // back and the text leaves as a real drag instead.
             cancelReorderIfNeeded()
         }
-        guard !startedDrag, hypot(p.x - start.x, p.y - start.y) > 4 else { return }
+        guard !startedDrag, moved || hypot(p.x - start.x, p.y - start.y) > 4 else { return }
+        moved = true
+        endPress()
 
         if onLine {
             reordering = true
-            endPress()
             line.startReorder(memo.id)
-            line.reorder(memo.id, toX: p.x)
+            line.reorder(memo.id, toX: localPoint.x)
             return
         }
 
         guard !memo.text.isEmpty else { return }
         let image = line.cardImage(for: memo)
         startedDrag = true
-        endPress()
+        dragID = memo.id
+        dragLine = line
+        line.draggingID = memo.id
 
-        let item = NSDraggingItem(pasteboardWriter: memo.text as NSString)
-        item.setDraggingFrame(imageFrame(for: image, at: p), contents: image)
+        let item = NSDraggingItem(pasteboardWriter: Self.dragPasteboardItem(for: memo.text))
+        item.setDraggingFrame(imageFrame(for: image, at: convert(p, from: nil)), contents: image)
         let session = beginDraggingSession(with: [item], event: event, source: self)
         // Released where nothing accepts it: it flies back to the line.
         session.animatesToStartingPositionsOnCancelOrFail = true
-        GrabView.isDragging = true
-        line.draggingID = memo.id
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -223,7 +229,7 @@ final class GrabView: NSView, NSDraggingSource {
             if let memo { line?.endReorder(memo.id) }
             return
         }
-        if downPoint != nil && !startedDrag && !didLongPress && event.clickCount == 1 { openEditor() }
+        if downPoint != nil && !moved && !didLongPress && event.clickCount == 1 { openEditor() }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -234,18 +240,29 @@ final class GrabView: NSView, NSDraggingSource {
         NSMenu.popUpContextMenu(makeMenu(for: memo, on: line), with: event, for: self)
     }
 
+    static func dragPasteboardItem(for text: String) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        return item
+    }
+
+    static func operation(for context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
+    }
+
     // MARK: NSDraggingSource
 
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? [.copy] : []
+        Self.operation(for: context)
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        GrabView.isDragging = false
         startedDrag = false
         downPoint = nil
-        if let memo, let line, line.draggingID == memo.id { line.draggingID = nil }
+        if dragLine?.draggingID == dragID { dragLine?.draggingID = nil }
+        dragLine = nil
+        dragID = nil
     }
 
     /// The drag preview, centred on the pointer: by the time the text leaves
