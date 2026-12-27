@@ -11,11 +11,11 @@ let sources = root.appendingPathComponent("Sources/MemoLine")
 let resources = sources.appendingPathComponent("Resources")
 
 /// Every L("...") in the code: the key is the English text itself.
-func keysInCode() -> Set<String> {
+func keysInCode() throws -> Set<String> {
     var keys: Set<String> = []
-    let files = (try? FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)) ?? []
+    let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
     for file in files where file.pathExtension == "swift" {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+        let text = try String(contentsOf: file, encoding: .utf8)
         var rest = Substring(text)
         while let start = rest.range(of: "L(\"") {
             rest = rest[start.upperBound...]
@@ -28,18 +28,27 @@ func keysInCode() -> Set<String> {
 }
 
 /// The keys on the left of a Localizable.strings file.
-func keysInStrings(at url: URL) -> Set<String> {
-    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-    var keys: Set<String> = []
-    for line in text.split(separator: "\n") {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasPrefix("\""), let end = trimmed.range(of: "\" =") else { continue }
-        keys.insert(String(trimmed[trimmed.index(after: trimmed.startIndex)..<end.lowerBound]))
+func keysInStrings(at url: URL) throws -> Set<String> {
+    let data = try Data(contentsOf: url)
+    let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+    guard let strings = plist as? [String: String] else {
+        throw CocoaError(.propertyListReadCorrupt)
     }
-    return keys
+    return Set(strings.keys)
 }
 
-let wanted = keysInCode()
+let wanted: Set<String>
+do {
+    wanted = try keysInCode()
+} catch {
+    print("Could not read localization keys in \(sources.path): \(error.localizedDescription)")
+    exit(1)
+}
+guard !wanted.isEmpty else {
+    print("No localization keys found in \(sources.path)")
+    exit(1)
+}
+
 let languages = ((try? FileManager.default.contentsOfDirectory(at: resources, includingPropertiesForKeys: nil)) ?? [])
     .filter { $0.pathExtension == "lproj" }
     .sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -52,7 +61,14 @@ guard !languages.isEmpty else {
 var failed = false
 for language in languages {
     let file = language.appendingPathComponent("Localizable.strings")
-    let have = keysInStrings(at: file)
+    let have: Set<String>
+    do {
+        have = try keysInStrings(at: file)
+    } catch {
+        print("Could not read \(file.path): \(error.localizedDescription)")
+        failed = true
+        continue
+    }
     let missing = wanted.subtracting(have).sorted()
     let extra = have.subtracting(wanted).sorted()
     let name = language.deletingPathExtension().lastPathComponent

@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         // Resources holds the translations. scripts/build-app.sh copies them
         // into the app, so SwiftPM leaves them alone.
-        .executableTarget(name: "MemoLine", path: "Sources/MemoLine", exclude: ["Resources"])
+        .executableTarget(name: "MemoLine", path: "Sources/MemoLine", exclude: ["Resources"]),
+        .testTarget(name: "MemoLineTests", dependencies: ["MemoLine"])
     ]
 )

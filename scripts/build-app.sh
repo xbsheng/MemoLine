@@ -14,6 +14,7 @@ VERSION="${VERSION#v}"
 # A universal binary, so it runs on Apple silicon and on Intel Macs, from
 # macOS 13 Ventura onwards.
 OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
 for arch in arm64 x86_64; do
   swift build -c "$CONFIG" --triple "$arch-apple-macosx13.0" >&2
   cp "$(swift build -c "$CONFIG" --triple "$arch-apple-macosx13.0" --show-bin-path)/MemoLine" "$OUT/MemoLine-$arch"
@@ -25,7 +26,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$OUT/MemoLine" "$APP/Contents/MacOS/MemoLine"
 
 # Icon
-WORK="$(mktemp -d)"
+WORK="$OUT/icon"
+mkdir -p "$WORK"
 swift scripts/make-icon.swift "$WORK/icon.png" >&2
 ICONSET="$WORK/MemoLine.iconset"
 mkdir -p "$ICONSET"
@@ -34,7 +36,6 @@ for s in 16 32 128 256 512; do
   sips -z $((s*2)) $((s*2)) "$WORK/icon.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/MemoLine.icns"
-rm -rf "$WORK"
 
 # Translations: one folder per language, listed in Info.plist so macOS knows
 # which languages the app speaks.
