@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var mouseTimer: Timer?
     private var clickMonitors: [Any] = []
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var retractWork: DispatchWorkItem?
 
     /// Whether the panel is ordered in. It can be in and still tucked away
     /// above the top edge, like an auto-hiding Dock.
@@ -84,19 +86,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // switch animation has settled.
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let observer = workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refresh()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self?.refresh() }
             }
+            observers.append((workspace, observer))
         }
 
-        NotificationCenter.default.addObserver(
+        let notifications = NotificationCenter.default
+        let screenObserver = notifications.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.panel.placeOnScreen()
             self?.updateCapacity()
+            self?.refresh()
         }
+        observers.append((notifications, screenObserver))
 
+        // Even an empty line must respond to the menu bar after relaunch.
+        startMouseTracking()
 
         // First launch: the line comes down for a moment and says how to
         // start writing, then tucks itself away again.
@@ -113,6 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.refresh()
             }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        mouseTimer?.invalidate()
+        retractWork?.cancel()
+        for monitor in clickMonitors { NSEvent.removeMonitor(monitor) }
+        for (center, observer) in observers { center.removeObserver(observer) }
     }
 
     // MARK: Writing
@@ -197,17 +212,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Decides whether the panel is ordered in at all: something to show,
     /// and no full screen app on that screen.
     private func refresh() {
-        let blocked = panel.screen.map(FullScreen.blocksLine(on:))
-            ?? LinePanel.screenUnderPointer().map(FullScreen.blocksLine(on:)) ?? false
-        if wanted && !blocked {
+        let screen = panel.screen ?? LinePanel.screenUnderPointer()
+        if wanted && !(screen.map(FullScreen.blocksLine(on:)) ?? false) {
             present()
         } else {
             dismiss()
         }
-        // The cursor is watched even when nothing hangs on the line: resting
-        // in the menu bar is how the line is brought down when empty, so the
-        // hint can say how to start.
-        startMouseTracking()
     }
 
     private func present() {
@@ -222,10 +232,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard isPresent else { return }
         isPresent = false
         setRevealed(false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            guard let self, !self.isPresent else { return }
-            self.panel.orderOut(nil)
-        }
     }
 
     private func reveal(pinned: Bool = false, peekFor seconds: TimeInterval = 0) {
@@ -245,15 +251,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Tucked away, the line leaves no window behind: an invisible strip
         // over the top of the screen would still sit above other apps for
         // anything that checks what is on top, like screen automation.
+        retractWork?.cancel()
+        retractWork = nil
         if on {
             if isPresent { panel.orderFrontRegardless() }
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                guard let self, !self.isRevealed else { return }
-                self.panel.orderOut(nil)
+            let work = DispatchWorkItem { [weak self] in
+                self?.panel.orderOut(nil)
+                self?.retractWork = nil
             }
-        }
-        if !on {
+            retractWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
             pinned = false
             peekUntil = .distantPast
             panel.ignoresMouseEvents = true
@@ -343,12 +351,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Resting in the menu bar brings the line down on that screen.
             // Pushing against the top edge is part of it, and it also works
             // when another display sits above and the pointer never stops.
-            if Self.opensFromMenuBar, let screen = screenUnderPointer, inMenuBar, !menuBarSuppressed,
-               !FullScreen.blocksLine(on: screen) {
+            if Self.opensFromMenuBar, let screen = screenUnderPointer, inMenuBar, !menuBarSuppressed {
                 let since = hotZoneSince ?? now
                 hotZoneSince = since
                 if now.timeIntervalSince(since) >= Self.revealDelay {
                     hotZoneSince = nil
+                    guard !FullScreen.blocksLine(on: screen) else { return }
                     if panel.screen != screen {
                         panel.placeOnScreen()
                         updateCapacity()
