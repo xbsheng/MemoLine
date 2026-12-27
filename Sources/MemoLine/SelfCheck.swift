@@ -3,9 +3,10 @@ import Foundation
 /// `MemoLine --self-check` runs this instead of the app: the parts that are
 /// easy to get quietly wrong, checked with no screen and no framework.
 func runSelfCheck() {
-    let store = FileManager.default.temporaryDirectory.appendingPathComponent("memoline-self-check.json")
-    try? FileManager.default.removeItem(at: store)
-    setenv("MEMOLINE_STORE", store.path, 1)
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MemoLine-SelfCheck-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = directory.appendingPathComponent("memos.json")
 
     // The rope: flat where it leaves the screen, sagging in the middle.
     check(Layout.ropeY(x: 0, width: 1000) == Layout.ropeTop, "rope starts at the top")
@@ -32,8 +33,7 @@ func runSelfCheck() {
 
     // The line: new memos at the end, moves, take downs, a file that holds
     // what is left.
-    let line = Line()
-    line.soundOn = false
+    let line = Line(storeURL: store, playsSounds: false)
     line.maxItems = 3
     let a = line.add(text: "a"), b = line.add(text: "b"), c = line.add(text: "c")
     check(line.memos.map(\.text) == ["a", "b", "c"], "memos hang oldest first")
@@ -69,7 +69,24 @@ func runSelfCheck() {
     check(saved.allSatisfy { !line.falling.contains($0.id) }, "the file keeps no fallen memos")
     check(saved.contains { $0.text == "c" }, "the file keeps the memos still up")
 
-    try? FileManager.default.removeItem(at: store)
+    line.startReorder(c)
+    line.reorder(c, toX: 1200)
+    line.setText(c, "edited")
+    let added = line.add(text: "new")
+    let duringDrag = Line(storeURL: store, playsSounds: false)
+    check(duringDrag.memos.map(\.text) == ["edited", "d", "new"], "writes during drag keep committed order")
+    line.cancelReorder(c)
+    check(line.memos.contains { $0.id == added }, "a canceled drag keeps new cards")
+    line.clear()
+    let cleared = Line(storeURL: store, playsSounds: false)
+    check(cleared.memos.isEmpty, "clear is persisted before the animations")
+
+    let corrupt = Data("invalid JSON".utf8)
+    try! corrupt.write(to: store, options: .atomic)
+    let unreadable = Line(storeURL: store, playsSounds: false)
+    _ = unreadable.add(text: "scratch")
+    let preserved = try! Data(contentsOf: store)
+    check(preserved == corrupt, "an unreadable store is preserved")
     print("self-check ok")
 }
 

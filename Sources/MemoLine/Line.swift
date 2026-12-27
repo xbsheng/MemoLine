@@ -120,10 +120,12 @@ final class Line: ObservableObject {
     var liveCount: Int { memos.count - falling.count - queuedFalls.count }
 
     private let storeURL: URL
+    private let playsSounds: Bool
     private var canSave = true
 
-    init(storeURL: URL = Line.defaultStoreURL) {
+    init(storeURL: URL = Line.defaultStoreURL, playsSounds: Bool = true) {
         self.storeURL = storeURL
+        self.playsSounds = playsSounds
         restore()
         scheduleGust()
     }
@@ -421,7 +423,7 @@ final class Line: ObservableObject {
     }
 
     private func play(_ name: String, volume: Float) {
-        guard soundOn, let sound = NSSound(named: name)?.copy() as? NSSound else { return }
+        guard playsSounds, soundOn, let sound = NSSound(named: name)?.copy() as? NSSound else { return }
         sound.volume = volume
         sound.play()
     }
