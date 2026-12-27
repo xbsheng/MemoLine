@@ -64,7 +64,7 @@ card and in the editor at once.
 
 ### Download it
 
-Grab `MemoLine.zip` from the [latest release](../../releases/latest), unzip it
+Grab `MemoLine.zip` from the [latest release](https://github.com/xbsheng/MemoLine/releases/latest), unzip it
 and drag **MemoLine.app** into Applications.
 
 The app is signed ad hoc, not with a paid Apple Developer ID, so the first time
@@ -98,8 +98,10 @@ swift run MemoLine --self-check     # layout, reordering, storage
 swift scripts/check-strings.swift   # every language has every string
 ```
 
-Both run in CI on every push, along with the app bundle build. Tag a commit
-`v1.0.0` and CI publishes `MemoLine.zip` as a release.
+Include matching notes such as `docs/releases/v1.1.0.md` in the release
+commit. Once the tests, translation check, self-check and app build pass on
+main, tag that commit `v1.1.0` and push the tag. The release workflow publishes
+`MemoLine.zip`.
 
 To have it start with your Mac, drag the app into Applications and turn on
 **Open at login** in the menu bar.

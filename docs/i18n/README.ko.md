@@ -57,7 +57,7 @@ macOS 메뉴 막대 아래 빨랫줄에 메모를 걸어 둡니다.
 
 ## 설치
 
-[최신 릴리스](../../releases/latest)에서 `MemoLine.zip` 을 받아 풀고 **MemoLine.app** 을 응용 프로그램 폴더로 끌어다 놓으세요.
+[최신 릴리스](https://github.com/xbsheng/MemoLine/releases/latest)에서 `MemoLine.zip` 을 받아 풀고 **MemoLine.app** 을 응용 프로그램 폴더로 끌어다 놓으세요.
 
 Apple Developer ID 없이 ad-hoc 서명만 했기 때문에, 처음 한 번은 macOS 가 개발자를 확인할 수 없다고 합니다. 한 번만 허용하면 됩니다:
 

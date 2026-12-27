@@ -62,7 +62,7 @@ l'éditeur à la fois.
 
 ## Installer
 
-Téléchargez `MemoLine.zip` depuis la [dernière version](../../releases/latest), décompressez-le et glissez **MemoLine.app** dans Applications.
+Téléchargez `MemoLine.zip` depuis la [dernière version](https://github.com/xbsheng/MemoLine/releases/latest), décompressez-le et glissez **MemoLine.app** dans Applications.
 
 L'app est signée ad hoc, sans Developer ID Apple : au premier lancement, macOS dira qu'il ne peut pas vérifier le développeur. Laissez passer une fois :
 

@@ -57,7 +57,7 @@ macOS のメニューバーの下、物干しロープにメモを掛けてお�
 
 ## インストール
 
-[最新リリース](../../releases/latest)から `MemoLine.zip` を落として解凍し、**MemoLine.app** を「アプリケーション」へドラッグします。
+[最新リリース](https://github.com/xbsheng/MemoLine/releases/latest)から `MemoLine.zip` を落として解凍し、**MemoLine.app** を「アプリケーション」へドラッグします。
 
 Apple の Developer ID を取っていない ad-hoc 署名なので、初回だけ macOS が開発元を確認できないと言います。一度だけ許可してください：
 

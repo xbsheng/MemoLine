@@ -57,7 +57,7 @@
 
 ## 安装
 
-从[最新发布](../../releases/latest)下载 `MemoLine.zip`，解压后把 **MemoLine.app** 拖进「应用程序」。
+从[最新发布](https://github.com/xbsheng/MemoLine/releases/latest)下载 `MemoLine.zip`，解压后把 **MemoLine.app** 拖进「应用程序」。
 
 应用是 ad-hoc 签名的（Apple 开发者 ID 要年费），所以第一次打开时 macOS 会说无法验证开发者。放行一次即可：
 

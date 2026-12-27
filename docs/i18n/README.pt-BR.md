@@ -59,7 +59,7 @@ bolinhas embaixo troca o papel, no recado e no editor ao mesmo tempo.
 
 ## Instalar
 
-Baixe o `MemoLine.zip` da [última versão](../../releases/latest), descompacte e arraste o **MemoLine.app** para Aplicativos.
+Baixe o `MemoLine.zip` da [última versão](https://github.com/xbsheng/MemoLine/releases/latest), descompacte e arraste o **MemoLine.app** para Aplicativos.
 
 O app é assinado ad hoc, sem um Developer ID da Apple, então na primeira vez o macOS vai dizer que não pode verificar o desenvolvedor. Libere uma vez:
 

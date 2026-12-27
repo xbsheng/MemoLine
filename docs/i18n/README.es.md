@@ -60,7 +60,7 @@ puntos de abajo cambia el papel, en la nota y en el editor a la vez.
 
 ## Instalar
 
-Descarga `MemoLine.zip` de la [última versión](../../releases/latest), descomprímelo y arrastra **MemoLine.app** a Aplicaciones.
+Descarga `MemoLine.zip` de la [última versión](https://github.com/xbsheng/MemoLine/releases/latest), descomprímelo y arrastra **MemoLine.app** a Aplicaciones.
 
 La app está firmada ad hoc, sin un Developer ID de Apple, así que la primera vez macOS dirá que no puede verificar al desarrollador. Déjalo pasar una vez:
 

@@ -61,7 +61,7 @@ Die Punktreihe unten wechselt das Papier, am Zettel und im Editor zugleich.
 
 ## Installieren
 
-`MemoLine.zip` aus der [letzten Version](../../releases/latest) laden, entpacken und **MemoLine.app** nach Programme ziehen.
+`MemoLine.zip` aus der [letzten Version](https://github.com/xbsheng/MemoLine/releases/latest) laden, entpacken und **MemoLine.app** nach Programme ziehen.
 
 Die App ist nur ad hoc signiert, ohne Apple Developer ID, also sagt macOS beim ersten Start, es könne den Entwickler nicht überprüfen. Einmal durchlassen:
 

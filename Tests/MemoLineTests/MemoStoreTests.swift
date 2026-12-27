@@ -53,6 +53,31 @@ final class MemoStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testStoreAndLockSymlinksCannotChangeTheirTargets() throws {
+        let url = try scratchStore()
+        let target = url.deletingLastPathComponent().appendingPathComponent("other.json")
+        let original = try JSONEncoder().encode([Memo(text: "separate file")])
+        try original.write(to: target)
+        let manager = FileManager.default
+        try manager.createSymbolicLink(at: url, withDestinationURL: target)
+
+        let unreadable = Line(storeURL: url, playsSounds: false)
+        _ = unreadable.add(text: "scratch")
+        XCTAssertEqual(unreadable.storageStatus, .loadFailed)
+        XCTAssertEqual(try Data(contentsOf: target), original)
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: url.path), target.path)
+
+        try manager.removeItem(at: url)
+        let lock = url.appendingPathExtension("lock")
+        try manager.createSymbolicLink(at: lock, withDestinationURL: target)
+        let blocked = Line(storeURL: url, playsSounds: false)
+        _ = blocked.add(text: "pending")
+        XCTAssertEqual(blocked.storageStatus, .writeFailed)
+        XCTAssertFalse(manager.fileExists(atPath: url.path))
+        XCTAssertEqual(try Data(contentsOf: target), original)
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: lock.path), target.path)
+    }
+
     func testRetryWritesLatestMemoryAfterFailure() throws {
         let url = try scratchStore()
         let line = Line(storeURL: url, playsSounds: false)
