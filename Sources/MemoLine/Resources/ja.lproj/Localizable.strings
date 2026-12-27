@@ -69,3 +69,17 @@
 "Memo" = "メモ";
 "Saved as you type" = "入力しながら保存";
 "Done" = "完了";
+
+/* Memo storage */
+"Memo storage needs attention" = "メモの保存先を確認してください";
+"Keep MemoLine Open" = "MemoLine を開いたままにする";
+"Export and Quit…" = "書き出して終了…";
+"Quit Without Saving" = "保存せず終了";
+"MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine." = "MemoLine がメモファイルを読み込めませんでした。終了する前に新しいメモを書き出してください。ファイルへのアクセスを回復するか、正常なコピーを復元してから MemoLine を開き直してください。";
+"Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu." = "最近の変更はメモリ上にのみあります。空き容量とフォルダのアクセス権を確認し、メニューから「メモの保存を再試行」を選んでください。";
+"Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file." = "別のプロセスがメモファイルを変更しました。終了する前に現在のメモを書き出し、MemoLine を開き直してファイルを読み込んでください。";
+"Export Memo Backup" = "メモのバックアップを書き出す";
+"Could not export the memo backup" = "メモのバックアップを書き出せませんでした";
+"Retry Saving Memos" = "メモの保存を再試行";
+"Export Memo Backup…" = "メモのバックアップを書き出す…";
+"Changes are not saved" = "変更が保存されていません";

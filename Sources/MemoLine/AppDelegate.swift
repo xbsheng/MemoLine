@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.memosChanged() }
             .store(in: &cancellables)
+        line.$storageStatus
+            .sink { [weak self] status in self?.updateStorageIndicator(status) }
+            .store(in: &cancellables)
+
         // Memos kept from last time show themselves for a moment.
         if line.liveCount > 0 { comeDown(on: nil) }
 
@@ -128,6 +132,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         retractWork?.cancel()
         for monitor in clickMonitors { NSEvent.removeMonitor(monitor) }
         for (center, observer) in observers { center.removeObserver(observer) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        line.retrySave()
+        guard line.storageStatus != .ready else { return .terminateNow }
+        // A failed launch alone has no in-memory notes to recover.
+        guard line.storageStatus != .loadFailed || line.liveCount > 0 else { return .terminateNow }
+
+        let alert = storageAlert()
+        alert.addButton(withTitle: L("Keep MemoLine Open"))
+        alert.addButton(withTitle: L("Export and Quit…"))
+        alert.addButton(withTitle: L("Quit Without Saving"))
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: return exportRecovery() ? .terminateNow : .terminateCancel
+        case .alertThirdButtonReturn: return .terminateNow
+        default: return .terminateCancel
+        }
+    }
+
+    private func updateStorageIndicator(_ status: Line.StorageStatus) {
+        let description = status == .ready ? L("MemoLine, memos on a clothesline") : L("Memo storage needs attention")
+        let symbol = status == .ready ? "note.text" : "exclamationmark.triangle"
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
+        image?.isTemplate = true
+        statusItem.button?.image = image
+        statusItem.button?.toolTip = description
+    }
+
+    private func storageAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Memo storage needs attention")
+        switch line.storageStatus {
+        case .ready: break
+        case .loadFailed:
+            alert.informativeText = L("MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine.")
+        case .writeFailed:
+            alert.informativeText = L("Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu.")
+        case .conflict:
+            alert.informativeText = L("Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file.")
+        }
+        return alert
+    }
+
+    @discardableResult
+    private func exportRecovery() -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = L("Export Memo Backup")
+        guard panel.runModal() == .OK, let directory = panel.url else { return false }
+        do {
+            let backup = try line.exportRecovery(to: directory)
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
+            return true
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L("Could not export the memo backup")
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+            return false
+        }
     }
 
     // MARK: Writing
@@ -540,6 +608,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             toggleItem.keyEquivalentModifierMask = shortcut.modifiers
         }
         menu.addItem(toggleItem)
+
+        if line.storageStatus != .ready {
+            menu.addItem(ClosureMenuItem(L("Memo storage needs attention")) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.storageAlert().runModal()
+            })
+            if line.storageStatus == .writeFailed {
+                menu.addItem(ClosureMenuItem(L("Retry Saving Memos")) { [weak self] in
+                    guard let self else { return }
+                    self.line.retrySave()
+                    if self.line.storageStatus != .ready {
+                        NSApp.activate(ignoringOtherApps: true)
+                        self.storageAlert().runModal()
+                    }
+                })
+            }
+            menu.addItem(ClosureMenuItem(L("Export Memo Backup…")) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.exportRecovery()
+            })
+            menu.addItem(.separator())
+        }
 
         menu.addItem(ClosureMenuItem(L("New Memo"), key: "n") { [weak self] in self?.newMemo() })
 

@@ -397,6 +397,12 @@ final class Line: ObservableObject {
             .appendingPathComponent("memos.json")
     }
 
+    func exportRecovery(to directory: URL) throws -> URL {
+        let backup = directory.appendingPathComponent("MemoLine-Recovery-\(UUID().uuidString).json")
+        try JSONEncoder().encode(committedMemos).write(to: backup, options: .withoutOverwriting)
+        return backup
+    }
+
     func retrySave() {
         guard storageStatus == .writeFailed else { return }
         save()

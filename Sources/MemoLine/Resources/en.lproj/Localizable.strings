@@ -70,3 +70,17 @@
 "Memo" = "Memo";
 "Saved as you type" = "Saved as you type";
 "Done" = "Done";
+
+/* Memo storage */
+"Memo storage needs attention" = "Memo storage needs attention";
+"Keep MemoLine Open" = "Keep MemoLine Open";
+"Export and Quit…" = "Export and Quit…";
+"Quit Without Saving" = "Quit Without Saving";
+"MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine." = "MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine.";
+"Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu." = "Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu.";
+"Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file." = "Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file.";
+"Export Memo Backup" = "Export Memo Backup";
+"Could not export the memo backup" = "Could not export the memo backup";
+"Retry Saving Memos" = "Retry Saving Memos";
+"Export Memo Backup…" = "Export Memo Backup…";
+"Changes are not saved" = "Changes are not saved";

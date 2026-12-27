@@ -69,3 +69,17 @@
 "Memo" = "备忘录";
 "Saved as you type" = "边写边存";
 "Done" = "完成";
+
+/* Memo storage */
+"Memo storage needs attention" = "备忘录存储需要处理";
+"Keep MemoLine Open" = "保持 MemoLine 打开";
+"Export and Quit…" = "导出并退出…";
+"Quit Without Saving" = "不保存并退出";
+"MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine." = "MemoLine 无法读取备忘录文件。退出前请导出新备忘录。恢复文件访问权限或还原可用的备份后，再打开 MemoLine。";
+"Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu." = "最近的修改仅保存在内存中。检查可用空间和文件夹权限，然后从菜单选择「重试保存备忘录」。";
+"Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file." = "另一个进程修改了备忘录文件。退出前请导出当前备忘录，然后重新打开 MemoLine 以读取磁盘上的文件。";
+"Export Memo Backup" = "导出备忘录备份";
+"Could not export the memo backup" = "无法导出备忘录备份";
+"Retry Saving Memos" = "重试保存备忘录";
+"Export Memo Backup…" = "导出备忘录备份…";
+"Changes are not saved" = "修改尚未保存";

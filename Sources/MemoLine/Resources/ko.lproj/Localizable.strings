@@ -69,3 +69,17 @@
 "Memo" = "메모";
 "Saved as you type" = "입력하는 대로 저장";
 "Done" = "완료";
+
+/* Memo storage */
+"Memo storage needs attention" = "메모 저장소를 확인해야 합니다";
+"Keep MemoLine Open" = "MemoLine 계속 열어 두기";
+"Export and Quit…" = "내보내고 종료…";
+"Quit Without Saving" = "저장하지 않고 종료";
+"MemoLine could not read its memo file. Export any new memos before quitting. Restore access or a known-good copy of the file, then reopen MemoLine." = "MemoLine이 메모 파일을 읽지 못했습니다. 종료하기 전에 새 메모를 내보내세요. 파일에 다시 접근할 수 있게 하거나 정상 사본을 복원한 다음 MemoLine을 다시 여세요.";
+"Recent changes are only in memory. Check available space and folder permissions, then choose Retry Saving Memos from the menu." = "최근 변경 사항은 메모리에만 있습니다. 여유 공간과 폴더 권한을 확인한 다음 메뉴에서 ‘메모 저장 다시 시도’를 선택하세요.";
+"Another writer changed the memo file. Export your current memos before quitting, then reopen MemoLine to read the current file." = "다른 프로세스가 메모 파일을 변경했습니다. 종료하기 전에 현재 메모를 내보낸 다음 MemoLine을 다시 열어 파일을 읽으세요.";
+"Export Memo Backup" = "메모 백업 내보내기";
+"Could not export the memo backup" = "메모 백업을 내보낼 수 없습니다";
+"Retry Saving Memos" = "메모 저장 다시 시도";
+"Export Memo Backup…" = "메모 백업 내보내기…";
+"Changes are not saved" = "변경 사항이 저장되지 않았습니다";
