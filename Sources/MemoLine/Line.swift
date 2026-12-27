@@ -51,6 +51,14 @@ struct Memo: Identifiable, Codable, Equatable {
 
 /// The line itself: what hangs on it and what you can do with each memo.
 final class Line: ObservableObject {
+    enum StorageStatus: Equatable {
+        case ready
+        case loadFailed
+        case writeFailed
+        case conflict
+    }
+
+    @Published private(set) var storageStatus: StorageStatus = .ready
     @Published private(set) var memos: [Memo] = []
     /// Cards on their way down. They stay in `memos` until the fall is drawn.
     @Published private(set) var falling: Set<UUID> = []
@@ -119,12 +127,12 @@ final class Line: ObservableObject {
 
     var liveCount: Int { memos.count - falling.count - queuedFalls.count }
 
-    private let storeURL: URL
+    private let store: MemoStore
     private let playsSounds: Bool
-    private var canSave = true
+    private var storeSnapshot: Data?
 
     init(storeURL: URL = Line.defaultStoreURL, playsSounds: Bool = true) {
-        self.storeURL = storeURL
+        self.store = MemoStore(url: storeURL)
         self.playsSounds = playsSounds
         restore()
         scheduleGust()
@@ -389,35 +397,32 @@ final class Line: ObservableObject {
             .appendingPathComponent("memos.json")
     }
 
-    /// Every change goes straight to disk, which means a write per keystroke
-    /// while the editor is open.
-    // ponytail: whole file per edit. Fine for the handful of notes a line
-    // holds; debounce it if a line ever carries hundreds.
+    func retrySave() {
+        guard storageStatus == .writeFailed else { return }
+        save()
+    }
+
     private func save() {
-        guard canSave else { return }
+        guard storageStatus == .ready || storageStatus == .writeFailed else { return }
         do {
-            try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(committedMemos).write(to: storeURL, options: .atomic)
+            storeSnapshot = try store.save(committedMemos, replacing: storeSnapshot)
+            if storageStatus != .ready { storageStatus = .ready }
+        } catch MemoStore.StoreError.staleSnapshot {
+            storageStatus = .conflict
+            log.error("The memo store changed on disk. Saving is disabled for this session.")
         } catch {
+            if storageStatus != .writeFailed { storageStatus = .writeFailed }
             log.error("Could not save the memos: \(error.localizedDescription, privacy: .public)")
         }
     }
 
     private func restore() {
         do {
-            let data = try Data(contentsOf: storeURL)
-            let saved = try JSONDecoder().decode([Memo].self, from: data)
-            guard Set(saved.map(\.id)).count == saved.count else {
-                canSave = false
-                log.error("Could not restore the memos: duplicate IDs. Saving is disabled for this session.")
-                return
-            }
-            memos = saved
-        } catch CocoaError.fileReadNoSuchFile {
-            // The first memo creates the store.
+            let saved = try store.load()
+            storeSnapshot = saved.snapshot
+            memos = saved.memos
         } catch {
-            canSave = false
+            storageStatus = .loadFailed
             log.error("Could not restore the memos: \(error.localizedDescription, privacy: .public). Saving is disabled for this session.")
         }
     }
