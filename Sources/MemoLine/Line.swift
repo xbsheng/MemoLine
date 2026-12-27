@@ -54,6 +54,8 @@ final class Line: ObservableObject {
     @Published private(set) var memos: [Memo] = []
     /// Cards on their way down. They stay in `memos` until the fall is drawn.
     @Published private(set) var falling: Set<UUID> = []
+    /// Already removed from the store, waiting for their turn to animate.
+    private var queuedFalls: Set<UUID> = []
     @Published private(set) var gust = 0
     @Published var copiedID: UUID?
     /// Being dragged out of the line as text.
@@ -78,7 +80,9 @@ final class Line: ObservableObject {
     var maxItems = 8
     /// How many cards fit across the screen. With Keep on line set, the line
     /// can hold more, and the rest are reached by scrolling.
-    var visibleCount = 8
+    var visibleCount = 8 {
+        didSet { scroll(by: 0) }
+    }
     /// The width the cards are laid out across, kept by the app delegate.
     var panelWidth: CGFloat = 0
 
@@ -109,9 +113,17 @@ final class Line: ObservableObject {
         set { UserDefaults.standard.set(!newValue, forKey: "soundOff") }
     }
 
-    var liveCount: Int { memos.filter { !falling.contains($0.id) }.count }
+    private func isLive(_ id: UUID) -> Bool {
+        !falling.contains(id) && !queuedFalls.contains(id)
+    }
 
-    init() {
+    var liveCount: Int { memos.count - falling.count - queuedFalls.count }
+
+    private let storeURL: URL
+    private var canSave = true
+
+    init(storeURL: URL = Line.defaultStoreURL) {
+        self.storeURL = storeURL
         restore()
         scheduleGust()
     }
@@ -128,8 +140,8 @@ final class Line: ObservableObject {
         // A full line lets the oldest memo fall off the far end. Only one: a
         // line hung on a wider screen keeps its length here instead of losing
         // several memos at once.
-        if liveCount > maxItems, let oldest = memos.first(where: { !falling.contains($0.id) }) {
-            takeDown(oldest.id, quietly: true)
+        if liveCount > maxItems, let oldest = committedMemos.first {
+            beginFall(oldest.id, quietly: true)
         }
         save()
         play("Tink", volume: 0.3)
@@ -137,13 +149,13 @@ final class Line: ObservableObject {
     }
 
     func setText(_ id: UUID, _ text: String) {
-        guard let i = memos.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = memos.firstIndex(where: { $0.id == id }), memos[i].text != text else { return }
         memos[i].text = text
         save()
     }
 
     func setPaper(_ id: UUID, _ paper: Paper) {
-        guard let i = memos.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = memos.firstIndex(where: { $0.id == id }), memos[i].paper != paper else { return }
         memos[i].paper = paper
         save()
     }
@@ -157,7 +169,7 @@ final class Line: ObservableObject {
     /// The editor closed. A memo left empty was never written, so it goes
     /// the way of the corner cross.
     func finishEditing(_ id: UUID) {
-        editingID = nil
+        if editingID == id { editingID = nil }
         guard let memo = memos.first(where: { $0.id == id }),
               memo.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         takeDown(id)
@@ -165,50 +177,62 @@ final class Line: ObservableObject {
 
     /// Off the line, and out of the file.
     func takeDown(_ id: UUID, quietly: Bool = false) {
-        guard memos.contains(where: { $0.id == id }), !falling.contains(id) else { return }
+        guard memos.contains(where: { $0.id == id }), isLive(id) else { return }
+        beginFall(id, quietly: quietly)
+        save()
+    }
+
+    private func beginFall(_ id: UUID, quietly: Bool) {
         falling.insert(id)
         hitRects[id] = nil
-        save()
         if !quietly { play("Pop", volume: 0.25) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
             guard let self else { return }
-            self.memos.removeAll { $0.id == id }
             self.falling.remove(id)
+            self.memos.removeAll { $0.id == id }
+            self.scroll(by: 0)
         }
     }
 
     /// "Take everything down": every memo goes the way of its corner cross.
     func clear() {
-        takeDown(memos.filter { !falling.contains($0.id) }, reversed: false)
+        takeDown(memos.filter { isLive($0.id) })
     }
 
     /// The memos hung before (left) or after (right) this one.
     func neighbours(of id: UUID, toTheLeft: Bool) -> [Memo] {
-        let live = memos.filter { !falling.contains($0.id) }
+        let live = memos.filter { isLive($0.id) }
         guard let i = live.firstIndex(where: { $0.id == id }) else { return [] }
         return toTheLeft ? Array(live[..<i]) : Array(live[(i + 1)...])
     }
 
     /// Takes down everything on one side of a memo.
     func takeDown(_ id: UUID, toTheLeft: Bool) {
-        takeDown(neighbours(of: id, toTheLeft: toTheLeft), reversed: false)
+        takeDown(neighbours(of: id, toTheLeft: toTheLeft))
     }
 
     /// One after another, and only the first makes a sound.
-    private func takeDown(_ live: [Memo], reversed: Bool) {
+    private func takeDown(_ live: [Memo]) {
+        guard !live.isEmpty else { return }
+        queuedFalls.formUnion(live.map(\.id))
+        save()
         for (n, memo) in live.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(n)) { [weak self] in
-                self?.takeDown(memo.id, quietly: n > 0)
+                guard let self else { return }
+                self.queuedFalls.remove(memo.id)
+                self.beginFall(memo.id, quietly: n > 0)
             }
         }
     }
 
     /// Moves a memo one place along the line.
     func move(_ id: UUID, by offset: Int) {
-        guard let i = memos.firstIndex(where: { $0.id == id }) else { return }
-        let j = i + offset
-        guard memos.indices.contains(j) else { return }
-        memos.swapAt(i, j)
+        if let reorderID { cancelReorder(reorderID) }
+        let slots = memos.indices.filter { isLive(memos[$0].id) }
+        guard let from = slots.firstIndex(where: { memos[$0].id == id }) else { return }
+        let (to, overflow) = from.addingReportingOverflow(offset)
+        guard !overflow, to != from, slots.indices.contains(to) else { return }
+        memos.swapAt(slots[from], slots[to])
         save()
     }
 
@@ -219,7 +243,8 @@ final class Line: ObservableObject {
     private var orderBeforeDrag: [UUID]?
 
     func startReorder(_ id: UUID) {
-        guard memos.contains(where: { $0.id == id }) else { return }
+        guard memos.contains(where: { $0.id == id }), isLive(id) else { return }
+        if let reorderID { endReorder(reorderID) }
         orderBeforeDrag = memos.map(\.id)
         reorderID = id
     }
@@ -227,7 +252,7 @@ final class Line: ObservableObject {
     /// The card follows the pointer: whichever slot it is over takes it, and
     /// the cards in between make room.
     func reorder(_ id: UUID, toX x: CGFloat) {
-        guard reorderID == id, panelWidth > 0,
+        guard reorderID == id, isLive(id), panelWidth > 0,
               let from = memos.firstIndex(where: { $0.id == id }) else { return }
         let to = nearestSlot(toX: x)
         guard to != from else { return }
@@ -246,12 +271,21 @@ final class Line: ObservableObject {
     /// Pulled off the line instead: the order goes back the way it was.
     func cancelReorder(_ id: UUID) {
         guard reorderID == id else { return }
+        memos = restoringOrder(of: memos)
         reorderID = nil
-        if let order = orderBeforeDrag {
-            let byID = Dictionary(uniqueKeysWithValues: memos.map { ($0.id, $0) })
-            memos = order.compactMap { byID[$0] }
-        }
         orderBeforeDrag = nil
+    }
+
+    /// Keep edits and new arrivals made during a drag, and skip cards removed since it began.
+    private func restoringOrder(of cards: [Memo]) -> [Memo] {
+        guard let order = orderBeforeDrag else { return cards }
+        var remaining = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        let original = order.compactMap { remaining.removeValue(forKey: $0) }
+        return original + cards.filter { remaining[$0.id] != nil }
+    }
+
+    private var committedMemos: [Memo] {
+        restoringOrder(of: memos.filter { isLive($0.id) })
     }
 
     private func nearestSlot(toX x: CGFloat) -> Int {
@@ -278,9 +312,12 @@ final class Line: ObservableObject {
 
     /// After Keep on line is lowered, the oldest memos past it come down.
     func trim() {
-        while liveCount > maxItems, let oldest = memos.first(where: { !falling.contains($0.id) }) {
-            takeDown(oldest.id, quietly: true)
+        let live = committedMemos
+        let excess = live.prefix(max(0, live.count - max(0, maxItems)))
+        for memo in excess {
+            beginFall(memo.id, quietly: true)
         }
+        if !excess.isEmpty { save() }
         scroll = 0
     }
 
@@ -338,36 +375,49 @@ final class Line: ObservableObject {
         return image
     }
 
-    private static let storeURL: URL = {
+    static var defaultStoreURL: URL {
         // The self-check points this at a scratch file so it never touches
         // the memos someone is actually using.
         if let path = ProcessInfo.processInfo.environment["MEMOLINE_STORE"] {
             return URL(fileURLWithPath: path)
         }
         let manager = FileManager.default
-        let folder = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MemoLine", isDirectory: true)
-        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent("memos.json")
-    }()
+            .appendingPathComponent("memos.json")
+    }
 
     /// Every change goes straight to disk, which means a write per keystroke
     /// while the editor is open.
     // ponytail: whole file per edit. Fine for the handful of notes a line
     // holds; debounce it if a line ever carries hundreds.
     private func save() {
-        let alive = memos.filter { !falling.contains($0.id) }
+        guard canSave else { return }
         do {
-            try JSONEncoder().encode(alive).write(to: Self.storeURL, options: .atomic)
+            try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try JSONEncoder().encode(committedMemos).write(to: storeURL, options: .atomic)
         } catch {
             log.error("Could not save the memos: \(error.localizedDescription, privacy: .public)")
         }
     }
 
     private func restore() {
-        guard let data = try? Data(contentsOf: Self.storeURL),
-              let saved = try? JSONDecoder().decode([Memo].self, from: data) else { return }
-        memos = saved
+        do {
+            let data = try Data(contentsOf: storeURL)
+            let saved = try JSONDecoder().decode([Memo].self, from: data)
+            guard Set(saved.map(\.id)).count == saved.count else {
+                canSave = false
+                log.error("Could not restore the memos: duplicate IDs. Saving is disabled for this session.")
+                return
+            }
+            memos = saved
+        } catch CocoaError.fileReadNoSuchFile {
+            // The first memo creates the store.
+        } catch {
+            canSave = false
+            log.error("Could not restore the memos: \(error.localizedDescription, privacy: .public). Saving is disabled for this session.")
+        }
     }
 
     private func play(_ name: String, volume: Float) {
