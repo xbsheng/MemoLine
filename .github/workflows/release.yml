@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -35,6 +35,21 @@ jobs:
       # ditto, not zip: it keeps the code signature and the executable bit.
       - name: Zip the app
         run: ditto -c -k --sequesterRsrc --keepParent build/MemoLine.app build/MemoLine.zip
+
+      - name: Verify the release archive
+        env:
+          MEMOLINE_VERSION: ${{ github.ref_name }}
+        run: |
+          ditto -x -k build/MemoLine.zip "$RUNNER_TEMP/MemoLine-release"
+          app="$RUNNER_TEMP/MemoLine-release/MemoLine.app"
+          executable="$app/Contents/MacOS/MemoLine"
+          codesign --verify --deep --strict --all-architectures "$app"
+          architectures="$(lipo -archs "$executable")"
+          [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+          [[ "$version" == "${MEMOLINE_VERSION#v}" ]]
+          "$executable" --self-check
+          shasum -a 256 build/MemoLine.zip
 
       - uses: softprops/action-gh-release@v2
         with:
