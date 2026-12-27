@@ -16,7 +16,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
 
     /// Opens the editor under the line. `top` is the bottom edge of the line
     /// panel, `centerX` the middle of the card, both in screen coordinates.
-    func edit(_ memo: Memo, top: CGFloat, centerX: CGFloat, screen: NSRect,
+    func edit(_ memo: Memo, line: Line, top: CGFloat, centerX: CGFloat, screen: NSRect,
               commit: @escaping (String) -> Void,
               paper: @escaping (Paper) -> Void,
               close: @escaping () -> Void) {
@@ -26,6 +26,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
         self.close = close
 
         let host = NSHostingView(rootView: EditorView(
+            line: line,
             text: memo.text,
             paper: memo.paper,
             onCommit: { [weak self] text in
@@ -64,6 +65,10 @@ final class MemoEditor: NSObject, NSWindowDelegate {
         window.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
+    func finishComposition() {
+        textView?.unmarkText()
+    }
+
     /// The Done button and Escape both come here.
     func closeFromInside() {
         window?.close()
@@ -96,6 +101,7 @@ final class MemoEditor: NSObject, NSWindowDelegate {
 
 /// A sheet of paper with the text on it, and the palette along the bottom.
 private struct EditorView: View {
+    @ObservedObject var line: Line
     let text: String
     @State private var paper: Paper
     let onCommit: (String) -> Void
@@ -103,10 +109,11 @@ private struct EditorView: View {
     let onClose: () -> Void
     let onInstall: (MemoInputView) -> Void
 
-    init(text: String, paper: Paper,
+    init(line: Line, text: String, paper: Paper,
          onCommit: @escaping (String) -> Void,
          onPaper: @escaping (Paper) -> Void,
          onInstall: @escaping (MemoInputView) -> Void, onClose: @escaping () -> Void) {
+        self.line = line
         self.text = text
         _paper = State(initialValue: paper)
         self.onCommit = onCommit
@@ -140,7 +147,7 @@ private struct EditorView: View {
 
                 Spacer(minLength: 8)
 
-                Text(L("Saved as you type"))
+                Text(line.storageStatus == .ready ? L("Saved as you type") : L("Changes are not saved"))
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                 Button(L("Done")) { onClose() }

@@ -131,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MemoEditor.shared.finishComposition()
         line.retrySave()
         guard line.storageStatus != .ready else { return .terminateNow }
         // A failed launch alone has no in-memory notes to recover.
@@ -174,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func exportRecovery() -> Bool {
+        MemoEditor.shared.finishComposition()
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -229,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         MemoEditor.shared.edit(
             memo,
+            line: line,
             top: panel.frame.minY,
             centerX: cardCenterX(for: memo.id) ?? visible.midX,
             screen: visible,

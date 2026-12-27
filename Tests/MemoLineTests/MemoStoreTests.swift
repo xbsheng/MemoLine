@@ -93,6 +93,20 @@ final class MemoStoreTests: XCTestCase {
         XCTAssertEqual(Line(storeURL: url, playsSounds: false).memos.map(\.text), ["second"])
     }
 
+    func testConflictBackupRetainsLocalEditsWithoutReplacingWinner() throws {
+        let url = try scratchStore()
+        let first = Line(storeURL: url, playsSounds: false)
+        let second = Line(storeURL: url, playsSounds: false)
+        first.add(text: "winner")
+        second.add(text: "未保存的备忘录")
+        XCTAssertEqual(second.storageStatus, .conflict)
+
+        let backup = try second.exportRecovery(to: url.deletingLastPathComponent())
+        XCTAssertNotEqual(backup, url)
+        XCTAssertEqual(try MemoStore(url: backup).load().memos.map(\.text), ["未保存的备忘录"])
+        XCTAssertEqual(try MemoStore(url: url).load().memos.map(\.text), ["winner"])
+    }
+
     func testNextEditRetriesAnAtomicWriteFailure() throws {
         try XCTSkipIf(geteuid() == 0, "Root bypasses directory write permissions")
         let url = try scratchStore()

@@ -93,17 +93,20 @@ final class InteractionTests: XCTestCase {
     @MainActor
     func testPanelRepositionsOnCurrentDisplayWithoutOrderingIn() throws {
         _ = NSApplication.shared
-        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let screens = NSScreen.screens
+        try XCTSkipIf(screens.isEmpty, "No WindowServer displays")
         let panel = LinePanel(content: NSView())
-        panel.placeOnScreen(screen)
-        let placedFrame = panel.frame
-        panel.setFrameOrigin(NSPoint(x: placedFrame.minX + 50, y: placedFrame.minY - 30))
+        for screen in screens {
+            panel.placeOnScreen(screen)
+            let placedFrame = panel.frame
+            panel.setFrameOrigin(NSPoint(x: placedFrame.minX + 50, y: placedFrame.minY - 30))
 
-        panel.screenParametersChanged()
+            panel.screenParametersChanged()
 
-        XCTAssertEqual(panel.placementScreen, screen)
-        XCTAssertEqual(panel.frame, placedFrame)
-        XCTAssertEqual(panel.frame.maxY, screen.visibleFrame.maxY)
+            XCTAssertEqual(panel.placementScreen, screen)
+            XCTAssertEqual(panel.frame, placedFrame)
+            XCTAssertEqual(panel.frame.maxY, screen.visibleFrame.maxY)
+        }
         XCTAssertFalse(panel.isVisible)
         XCTAssertFalse(panel.canBecomeKey)
     }

@@ -104,6 +104,20 @@ Both run in CI on every push, along with the app bundle build. Tag a commit
 To have it start with your Mac, drag the app into Applications and turn on
 **Open at login** in the menu bar.
 
+### Recovering memos
+
+A warning triangle in the menu bar means recent edits may exist only in memory.
+For a write failure, restore available disk space or folder access and choose
+**Retry Saving Memos**. If the file could not be read or another instance saved
+first, use **Export Memo Backup…** before quitting. The backup is a separate
+JSON file containing the current line.
+
+MemoLine reads `~/Library/Application Support/MemoLine/memos.json`. To restore
+a backup, quit all instances, keep a copy of the current file, then copy the
+backup to that path and reopen MemoLine. A recovery backup is a snapshot.
+Replacing the store with it replaces the whole line, so keep both copies if
+they contain different edits.
+
 ### For maintainers: the signing question
 
 The two clicks above are the whole cost of not paying Apple. A Developer ID
